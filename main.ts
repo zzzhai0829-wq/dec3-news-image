@@ -38,6 +38,9 @@ function refusals(file: URL): string[] {
   } else if (dims.width > 1024 || dims.height > 1024) {
     found.push(`picture cap: entry.png is ${dims.width}x${dims.height} pixels (max 1024x1024)`);
   }
+  if (size <= 4 * 1024 * 1024 && !pngComplete(head, size)) {
+    found.push("picture: entry.png is truncated: its final IEND chunk is missing");
+  }
   if (found.length === 0) return [];
   const facts = dims === null ? `${size} bytes` : `${size} bytes, ${dims.width}x${dims.height} pixels`;
   return [`main.ts: copied entry.png (${facts}), but the gate refuses it:`, ...found];
@@ -51,4 +54,16 @@ function pngSize(b: Uint8Array): { width: number; height: number } | null {
   const u32 = (at: number): number =>
     ((b[at]! << 24) | (b[at + 1]! << 16) | (b[at + 2]! << 8) | b[at + 3]!) >>> 0;
   return { width: u32(16), height: u32(20) };
+}
+
+/**
+ * Whether the bytes hold a whole PNG: the file must end with the IEND chunk
+ * (4 zero length bytes, the letters IEND, then its CRC). A truncated copy
+ * fails here even though its IHDR still reads fine.
+ */
+function pngComplete(b: Uint8Array, size: number): boolean {
+  if (size < 12 || b.length < size) return false;
+  const tail = b.subarray(size - 12, size);
+  if (tail[0] !== 0 || tail[1] !== 0 || tail[2] !== 0 || tail[3] !== 0) return false;
+  return String.fromCharCode(...tail.subarray(4, 8)) === "IEND";
 }
